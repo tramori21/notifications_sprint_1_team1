@@ -1,10 +1,32 @@
-﻿from datetime import UTC, datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.notification import Notification
+
+
+async def create_notifications(
+    session: AsyncSession,
+    items: list[dict[str, Any]],
+) -> list[Notification]:
+    notifications = [
+        Notification(
+            user_id=item["user_id"],
+            template_id=item["template_id"],
+            subject=item["subject"],
+            channel=item["channel"],
+            context=item["context"],
+            status="queued",
+        )
+        for item in items
+    ]
+
+    session.add_all(notifications)
+    await session.flush()
+    await session.commit()
+    return notifications
 
 
 async def create_notification(
@@ -16,18 +38,19 @@ async def create_notification(
     channel: str,
     context: dict[str, Any],
 ) -> Notification:
-    notification = Notification(
-        user_id=user_id,
-        template_id=template_id,
-        subject=subject,
-        channel=channel,
-        context=context,
-        status="queued",
+    notifications = await create_notifications(
+        session,
+        [
+            {
+                "user_id": user_id,
+                "template_id": template_id,
+                "subject": subject,
+                "channel": channel,
+                "context": context,
+            },
+        ],
     )
-    session.add(notification)
-    await session.commit()
-    await session.refresh(notification)
-    return notification
+    return notifications[0]
 
 
 async def get_notification(

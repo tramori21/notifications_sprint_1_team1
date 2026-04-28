@@ -1,5 +1,17 @@
 $ErrorActionPreference = "Stop"
 
+function Get-EnvValue {
+    param([string]$Name)
+    $path = ".\.env"
+    if (-not (Test-Path $path)) { $path = ".\.env.example" }
+    $line = Get-Content $path | Where-Object { $_ -match "^$Name=" } | Select-Object -First 1
+    if (-not $line) { throw "$Name not found" }
+    return $line.Substring($Name.Length + 1)
+}
+
+$serviceToken = Get-EnvValue "SERVICE_TOKEN"
+$headers = @{ "X-Service-Token" = $serviceToken }
+
 function Wait-Api {
     for ($i = 1; $i -le 60; $i++) {
         try {
@@ -35,7 +47,7 @@ function Wait-MailTotal {
 function Wait-NotificationStatus {
     param([string]$NotificationId)
     for ($i = 1; $i -le 30; $i++) {
-        $notification = Invoke-RestMethod -Uri "http://localhost:8000/api/v1/notifications/$NotificationId" -Method Get
+        $notification = Invoke-RestMethod -Uri "http://localhost:8000/api/v1/notifications/$NotificationId" -Method Get -Headers $headers
         if ($notification.status -in @("sent", "skipped", "failed")) { return $notification.status }
         Start-Sleep -Seconds 2
     }
@@ -43,7 +55,6 @@ function Wait-NotificationStatus {
 }
 
 Wait-Api
-
 $beforeTotal = Get-MailTotal
 
 $eventUserId = [guid]::NewGuid().ToString()
@@ -58,6 +69,7 @@ $eventPayload = @{
 $eventResponse = Invoke-RestMethod `
     -Method Post `
     -Uri "http://localhost:8000/api/v1/notifications/events" `
+    -Headers $headers `
     -ContentType "application/json" `
     -Body $eventPayload
 
@@ -80,6 +92,7 @@ $broadcastPayload = @{
 $broadcastResponse = Invoke-RestMethod `
     -Method Post `
     -Uri "http://localhost:8000/api/v1/notifications/broadcast" `
+    -Headers $headers `
     -ContentType "application/json" `
     -Body $broadcastPayload
 
@@ -108,6 +121,7 @@ $personalPayload = @{
 $personalResponse = Invoke-RestMethod `
     -Method Post `
     -Uri "http://localhost:8000/api/v1/notifications/personal" `
+    -Headers $headers `
     -ContentType "application/json" `
     -Body $personalPayload
 

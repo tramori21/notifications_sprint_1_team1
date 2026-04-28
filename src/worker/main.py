@@ -5,9 +5,13 @@ import logging
 import aio_pika
 
 from src.core.config import settings
-from src.db.session import async_session, init_db
+from src.db.session import async_session
 from src.schemas.events import QueueNotification
-from src.services.auth_client import get_user
+from src.services.auth_client import (
+    AuthServiceTemporaryError,
+    UserNotFoundError,
+    get_user,
+)
 from src.services.email_sender import send_email
 from src.services.repository import get_notification, update_notification_status
 from src.services.template_renderer import render_template
@@ -71,7 +75,7 @@ async def handle_message(payload: QueueNotification) -> None:
             logger.warning("Notification %s not found", payload.notification_id)
             return
 
-        if notification.status in {"sent", "skipped"}:
+        if notification.status in {"sent", "skipped", "sending"}:
             logger.info(
                 "Notification %s already processed with status %s",
                 payload.notification_id,
@@ -79,7 +83,16 @@ async def handle_message(payload: QueueNotification) -> None:
             )
             return
 
-        user = await get_user(payload.user_id)
+        try:
+            user = await get_user(payload.user_id)
+        except UserNotFoundError:
+            await update_notification_status(
+                session,
+                payload.notification_id,
+                "skipped",
+                "User not found",
+            )
+            return
 
         if not user.get("is_notifications_enabled", True):
             await update_notification_status(
@@ -89,6 +102,8 @@ async def handle_message(payload: QueueNotification) -> None:
             )
             logger.info("Notification %s skipped by user settings", payload.notification_id)
             return
+
+        await update_notification_status(session, payload.notification_id, "sending")
 
         html = render_template(
             payload.template_id,
@@ -108,7 +123,6 @@ async def handle_message(payload: QueueNotification) -> None:
 
 
 async def consume() -> None:
-    await init_db()
     connection = await connect_rabbitmq_with_retry()
 
     async with connection:
@@ -125,6 +139,9 @@ async def consume() -> None:
                     payload = QueueNotification.model_validate(raw_payload)
                     await handle_message(payload)
                     await message.ack()
+                except AuthServiceTemporaryError:
+                    logger.exception("Temporary auth service error")
+                    await message.reject(requeue=True)
                 except Exception as exc:
                     logger.exception("Notification processing failed")
                     try:

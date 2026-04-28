@@ -1,11 +1,13 @@
-﻿from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     project_name: str = "Notification Service"
 
-    postgres_dsn: str = "postgresql+asyncpg://app:password@postgres:5432/notifications"
-    rabbitmq_url: str = "amqp://guest:guest@rabbitmq:5672/"
+    postgres_dsn: str
+    rabbitmq_url: str
+    service_token: str
+
     rabbitmq_exchange: str = "notifications"
     rabbitmq_queue: str = "notifications.email"
     rabbitmq_routing_key: str = "email"
@@ -17,7 +19,11 @@ class Settings(BaseSettings):
     smtp_port: int = 1025
     email_from: str = "no-reply@movies.local"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 settings = Settings()

@@ -17,40 +17,28 @@
 - The system should be horizontally scalable.
 - Notification API should not send emails directly.
 - Worker should fetch user data by user_id.
+- API should accept calls only from trusted internal services.
 
-## Hybrid data preparation approach
+## Data flow
 
-API receives only notification metadata, user_id, template_id, subject and context.
-Worker fetches volatile user data from Auth Stub before rendering the message.
-This keeps messages small and avoids storing duplicated user personal data in RabbitMQ.
+1. API receives user_id, template_id, subject and context.
+2. API creates notification rows in PostgreSQL.
+3. API publishes persistent messages to RabbitMQ.
+4. Worker consumes messages from RabbitMQ.
+5. Worker fetches user data from Auth.
+6. Worker renders email template.
+7. Worker sends email through SMTP.
+8. Worker updates notification status.
 
-## Event notification scenario
+## Schema management
 
-1. A cinema service sends an event to Notification API.
-2. API stores the notification in PostgreSQL.
-3. API publishes a message to RabbitMQ.
-4. Worker consumes the message.
-5. Worker fetches user data from Auth Stub.
-6. Worker renders and sends the email.
-7. Worker updates notification status.
-
-## Broadcast scenario
-
-1. A manager or service sends a list of user_ids to Notification API.
-2. API creates one notification row per user.
-3. API publishes one queue message per notification.
-4. Workers process messages independently.
-
-## Personalized scenario
-
-1. API receives a list of personalized items.
-2. Each item has user_id and personal context.
-3. Worker merges user data and context.
-4. Worker renders a personalized template.
+The runtime services do not create database tables.
+Alembic migrations are executed by the migrator service before API and worker start.
 
 ## Failure handling
 
-- If RabbitMQ is not ready, API and worker retry connections.
-- If processing fails, worker marks notification as failed.
-- Failed messages are rejected without requeue and go to DLQ.
-- Already sent or skipped notifications are ignored by worker on duplicate delivery.
+- Failed publish changes notification status to pending_publish.
+- Deleted user changes notification status to skipped.
+- Temporary Auth error returns message to queue.
+- Processing error moves message to DLQ.
+- Already sent, skipped or sending notifications are ignored on duplicate delivery.
