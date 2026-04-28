@@ -1,0 +1,105 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: notifications_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: notifications
+    ports:
+      - "5432:5432"
+    volumes:
+      - notifications_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d notifications"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: notifications_rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: notifications_mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  auth_stub:
+    build: .
+    container_name: notifications_auth_stub
+    restart: unless-stopped
+    command: uvicorn src.auth_stub:app --host 0.0.0.0 --port 8001
+    environment:
+      POSTGRES_DSN: postgresql+asyncpg://app:password@postgres:5432/notifications
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      AUTH_SERVICE_URL: http://auth_stub:8001
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      EMAIL_FROM: no-reply@movies.local
+    ports:
+      - "8001:8001"
+    volumes:
+      - .:/app
+
+  api:
+    build: .
+    container_name: notifications_api
+    restart: unless-stopped
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      POSTGRES_DSN: postgresql+asyncpg://app:password@postgres:5432/notifications
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      AUTH_SERVICE_URL: http://auth_stub:8001
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      EMAIL_FROM: no-reply@movies.local
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      auth_stub:
+        condition: service_started
+    volumes:
+      - .:/app
+
+  worker:
+    build: .
+    container_name: notifications_worker
+    restart: unless-stopped
+    command: python -m src.worker.main
+    environment:
+      POSTGRES_DSN: postgresql+asyncpg://app:password@postgres:5432/notifications
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      AUTH_SERVICE_URL: http://auth_stub:8001
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      EMAIL_FROM: no-reply@movies.local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      auth_stub:
+        condition: service_started
+    volumes:
+      - .:/app
+
+volumes:
+  notifications_postgres_data:

@@ -1,0 +1,10 @@
+﻿<!doctype html>
+<html lang="ru">
+  <body>
+    <h1>Персональная подборка для {{ user.first_name }}</h1>
+    <p>{{ text | default("Мы подготовили рекомендации с учётом ваших интересов.") }}</p>
+    {% if movie_title %}
+      <p>Сегодня советуем посмотреть: <strong>{{ movie_title }}</strong>.</p>
+    {% endif %}
+  </body>
+</html>
