@@ -1,3 +1,5 @@
+Сссылка на репозиторий - https://github.com/tramori21/notifications_sprint_1_team1
+
 # Notification Service
 
 Локальная индивидуальная версия сервиса нотификаций для онлайн-кинотеатра.
